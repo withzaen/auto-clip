@@ -1,0 +1,11 @@
+# Ignore input folder
+input/
+
+# Ignore output folder
+output/
+
+# Ignore work folder
+work/
+
+# Ignore virtual environment
+.venv/
