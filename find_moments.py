@@ -5,101 +5,102 @@ from pathlib import Path
 
 import requests
 
-# ===== Pengaturan =====
+# ===== Settings =====
 MODEL = 'qwen3.5:4b'
-MIN_DUR = 25      # durasi klip minimum (detik)
-MAX_DUR = 60      # durasi klip maksimum (detik)
-STRIDE = 20       # jarak antar titik awal kandidat (detik)
-TOP_N = 5         # jumlah klip yang diambil
-WEIGHTS = {'hook': 0.35, 'mandiri': 0.20, 'emosi': 0.20, 'payoff': 0.25}
+MIN_DUR = 25      # minimum clip length (seconds)
+MAX_DUR = 60      # maximum clip length (seconds)
+STRIDE = 20       # distance between candidate start points (seconds)
+TOP_N = 5         # number of clips to keep
+WEIGHTS = {'hook': 0.35, 'standalone': 0.20, 'emotion': 0.20, 'payoff': 0.25}
 
+# The prompt stays in Indonesian because the podcasts are in Indonesian
 PROMPT = '''Kamu adalah editor video TikTok untuk konten podcast berbahasa Indonesia.
 Nilai potongan transkrip di bawah sebagai calon klip pendek. Beri skor bulat 1-10 untuk:
 - hook: apakah kalimat pertama langsung menarik perhatian (pertanyaan, klaim berani, cerita menegangkan)
-- mandiri: apakah bisa dipahami tanpa konteks sebelumnya
-- emosi: ada emosi, konflik, humor, atau opini yang kuat
+- standalone: apakah bisa dipahami tanpa konteks sebelumnya
+- emotion: ada emosi, konflik, humor, atau opini yang kuat
 - payoff: ada kesimpulan, insight, atau punchline yang memuaskan di akhir
-Beri juga judul (maksimal 8 kata, bahasa Indonesia, menarik) dan alasan (satu kalimat).
+Beri juga title (maksimal 8 kata, bahasa Indonesia, menarik) dan reason (satu kalimat).
 Jawab HANYA dengan JSON seperti ini:
-{"hook": 0, "mandiri": 0, "emosi": 0, "payoff": 0, "judul": "", "alasan": ""}
+{"hook": 0, "standalone": 0, "emotion": 0, "payoff": 0, "title": "", "reason": ""}
 
 Transkrip:
 '''
 
 video = Path(sys.argv[1])
 work = Path('work') / video.stem
-segs = json.loads((work / 'transcript.json').read_text(encoding='utf-8'))
+segments = json.loads((work / 'transcript.json').read_text(encoding='utf-8'))
 
 
-def buat_kandidat(segs):
-    kandidat = []
-    terakhir = -9999
-    for i, s in enumerate(segs):
-        if s['start'] - terakhir < STRIDE:
+def build_candidates(segments):
+    candidates = []
+    last_start = -9999
+    for i, s in enumerate(segments):
+        if s['start'] - last_start < STRIDE:
             continue
         j = i
-        while j < len(segs) - 1 and segs[j]['end'] - s['start'] < MIN_DUR:
+        while j < len(segments) - 1 and segments[j]['end'] - s['start'] < MIN_DUR:
             j += 1
-        durasi = segs[j]['end'] - s['start']
-        if durasi < MIN_DUR or durasi > MAX_DUR:
+        duration = segments[j]['end'] - s['start']
+        if duration < MIN_DUR or duration > MAX_DUR:
             continue
-        teks = ' '.join(x['text'] for x in segs[i:j + 1])
-        kandidat.append({'start': s['start'], 'end': segs[j]['end'], 'teks': teks})
-        terakhir = s['start']
-    return kandidat
+        text = ' '.join(x['text'] for x in segments[i:j + 1])
+        candidates.append({'start': s['start'], 'end': segments[j]['end'], 'text': text})
+        last_start = s['start']
+    return candidates
 
 
-def nilai(teks):
-    for percobaan in range(3):
+def score_candidate(text):
+    for attempt in range(3):
         try:
             r = requests.post('http://localhost:11434/api/chat', json={
                 'model': MODEL,
-                'messages': [{'role': 'user', 'content': PROMPT + teks}],
+                'messages': [{'role': 'user', 'content': PROMPT + text}],
                 'stream': False,
                 'think': False,
                 'format': 'json',
                 'options': {'temperature': 0, 'num_ctx': 4096},
             }, timeout=300)
             data = json.loads(r.json()['message']['content'])
-            skor = sum(max(1, min(10, float(data[k]))) * w for k, w in WEIGHTS.items())
-            return skor, str(data.get('judul', '')), str(data.get('alasan', ''))
+            score = sum(max(1, min(10, float(data[k]))) * w for k, w in WEIGHTS.items())
+            return score, str(data.get('title', '')), str(data.get('reason', ''))
         except Exception as e:
-            print('  gagal menilai, coba lagi:', e)
+            print('  scoring failed, retrying:', e)
     return None
 
 
-kandidat = buat_kandidat(segs)
-print(f'{len(kandidat)} kandidat, mulai dinilai...')
+candidates = build_candidates(segments)
+print(f'{len(candidates)} candidates, scoring...')
 
-hasil = []
-for n, k in enumerate(kandidat, 1):
-    h = nilai(k['teks'])
-    if h is None:
+scored = []
+for n, c in enumerate(candidates, 1):
+    result = score_candidate(c['text'])
+    if result is None:
         continue
-    k['skor'] = round(h[0], 2)
-    k['judul'] = h[1]
-    k['alasan'] = h[2]
-    hasil.append(k)
-    print(f'[{n}/{len(kandidat)}] skor {h[0]:.1f} | {h[1]}')
+    c['score'] = round(result[0], 2)
+    c['title'] = result[1]
+    c['reason'] = result[2]
+    scored.append(c)
+    print(f'[{n}/{len(candidates)}] score {result[0]:.1f} | {result[1]}')
 
-hasil.sort(key=lambda x: x['skor'], reverse=True)
-terpilih = []
-for k in hasil:
-    if all(k['end'] <= t['start'] or k['start'] >= t['end'] for t in terpilih):
-        terpilih.append(k)
-    if len(terpilih) == TOP_N:
+scored.sort(key=lambda x: x['score'], reverse=True)
+chosen = []
+for c in scored:
+    if all(c['end'] <= t['start'] or c['start'] >= t['end'] for t in chosen):
+        chosen.append(c)
+    if len(chosen) == TOP_N:
         break
-terpilih.sort(key=lambda x: x['start'])
+chosen.sort(key=lambda x: x['start'])
 
-if not terpilih:
-    print('Tidak ada klip terpilih. Cek apakah Ollama berjalan.')
+if not chosen:
+    print('No clips selected. Check that Ollama is running.')
     sys.exit(1)
 
-(work / 'clips.json').write_text(json.dumps(terpilih, ensure_ascii=False, indent=1), encoding='utf-8')
+(work / 'clips.json').write_text(json.dumps(chosen, ensure_ascii=False, indent=1), encoding='utf-8')
 
-print('Klip terpilih:')
-for n, k in enumerate(terpilih, 1):
-    a, b, sk, jd = k['start'], k['end'], k['skor'], k['judul']
-    print(f'  {n}. {int(a // 60)}:{int(a % 60):02d} - {int(b // 60)}:{int(b % 60):02d} | skor {sk} | {jd}')
+print('Selected clips:')
+for n, c in enumerate(chosen, 1):
+    a, b = c['start'], c['end']
+    print(f'  {n}. {int(a // 60)}:{int(a % 60):02d} - {int(b // 60)}:{int(b % 60):02d} | score {c["score"]} | {c["title"]}')
 
-subprocess.run(['ollama', 'stop', MODEL], check=False)  # bebaskan VRAM
+subprocess.run(['ollama', 'stop', MODEL], check=False)  # free the VRAM

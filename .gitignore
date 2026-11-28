@@ -9,3 +9,9 @@ work/
 
 # Ignore virtual environment
 .venv/
+
+# Ignore font
+fonts/
+
+# Ignore phyton cahce
+__pycache__/

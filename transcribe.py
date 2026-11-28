@@ -7,12 +7,13 @@ import numpy as np
 from faster_whisper import WhisperModel
 
 
-def baca_audio(path):
-    # Ekstrak audio mono 16 kHz lewat ffmpeg (video tidak perlu didecode)
+def read_audio(path):
+    # Extract mono 16 kHz audio with ffmpeg (the video itself does not need to be decoded)
     cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-i', str(path),
            '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', '-']
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
     return np.frombuffer(raw, dtype=np.float32)
+
 
 video = Path(sys.argv[1])
 work = Path('work') / video.stem
@@ -20,12 +21,12 @@ work.mkdir(parents=True, exist_ok=True)
 out_file = work / 'transcript.json'
 
 if out_file.exists():
-    print('transcript.json sudah ada, tahap ini dilewati. Hapus file itu kalau mau ulang.')
+    print('transcript.json already exists, skipping. Delete it to transcribe again.')
     sys.exit(0)
 
-print('Mengekstrak audio...')
-audio = baca_audio(video)
-print('Memuat model Whisper...')
+print('Extracting audio...')
+audio = read_audio(video)
+print('Loading Whisper model...')
 model = WhisperModel('large-v3-turbo', device='cuda', compute_type='int8_float16')
 
 segments, info = model.transcribe(
@@ -49,8 +50,8 @@ for seg in segments:
         'text': seg.text.strip(),
         'words': words,
     })
-    persen = seg.end / info.duration * 100
-    print(f'[{persen:5.1f}%] {seg.text.strip()}')
+    percent = seg.end / info.duration * 100
+    print(f'[{percent:5.1f}%] {seg.text.strip()}')
 
 out_file.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
-print('Selesai:', out_file)
+print('Done:', out_file)
