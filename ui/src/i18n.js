@@ -7,6 +7,8 @@ const STRINGS = {
     clips: "Clips",
     score: "score",
     noClips: "No clips yet. Add a video to start.",
+    work: "Work Projects",
+    input: "Input Files",
     layout: "Layout",
     caption: "Caption",
     export: "Export",
@@ -17,6 +19,8 @@ const STRINGS = {
     layout_split: "Split",
     manualCrop: "Manual crop position",
     cropHint: "Horizontal position",
+    audioTitle: "Audio",
+    loudnormLabel: "Loudness Normalization (-14 LUFS)",
     typography: "Typography",
     fontSize: "Size",
     letterSpacing: "Letter spacing",
@@ -37,6 +41,7 @@ const STRINGS = {
     outputFolder: "Output folder",
     chooseFolder: "Choose folder",
     exportMp4: "Export MP4",
+    renderingMp4: "Rendering MP4...",
     saveAs: "Save as...",
     save: "Save",
     saved: "Saved",
@@ -44,8 +49,10 @@ const STRINGS = {
     exportDone: "Done:",
     calculating: "Calculating...",
     preparing: "Preparing preview...",
+    preparingShort: "Preparing...",
     processing: "Processing video...",
-    play: "Play / Pause",
+    play: "Play",
+    pause: "Pause",
     seconds: "sec",
     transcript: "Transcript",
     selectedWord: "Selected word",
@@ -78,7 +85,10 @@ const STRINGS = {
     renameBtn: "Rename",
     renamedOk: "Renamed to",
     previewInCanvas: "Preview",
-    processThisVideo: "Start",
+    processThisVideo: "Process",
+    processBtn: "Process",
+    doneBtn: "Done",
+    cancelBtn: "Cancel",
     close: "Close",
     unknownSize: "Unknown size",
     inputFilesTitle: "Input Folder Videos",
@@ -86,6 +96,7 @@ const STRINGS = {
     manageClipsTitle: "Manage Project Clips",
     deleteClipBtn: "Delete Clip",
     clipDeletedOk: "Clip marked deleted & cleaned up.",
+    deletedBadge: "DELETED",
     deleteFileBtn: "Delete",
     rawPreviewHint:
       "Raw video preview on canvas. Select a clip to return to clip editor.",
@@ -93,13 +104,115 @@ const STRINGS = {
     editMode: "Edit Mode",
     editClipBtn: "Edit Clip",
     projectNotFound:
-      "No matching project in work/ yet. Click Start to process.",
+      "No matching project in work/ yet. Click Process to start.",
     inputTab: "Input Files",
     workTab: "Work Projects",
     workProjectsTitle: "Processed Work Projects",
     noWorkProjects: "No projects in work/ folder yet.",
     deleteProjectBtn: "Delete Project",
     projectDeletedOk: "Project deleted.",
+    moreActions: "More actions",
+    reprocessBtn: "Reprocess",
+
+    // Personas & Presets
+    persona_podcast: "General Podcast (2 Speakers)",
+    persona_edukasi: "Education & Practical Tips",
+    persona_cerita: "Storytelling / Funny Stories",
+    persona_debat: "Debate / Controversial Opinions",
+    persona_affiliate: "Product Review / Affiliate",
+    preset_default: "Default (25–60s)",
+    preset_short_hook: "Short (15–35s)",
+    preset_deep_story: "Deep (45–90s)",
+
+    // Hook Banner
+    hookBannerTitle: "Hook Banner (Start of Video)",
+    showTopHook: "Show Top Hook Title",
+    hookTextLabel: "Hook Text",
+    hookDurationLabel: "Duration (seconds)",
+    hookFontSizeLabel: "Font Size",
+    hookTextColorTitle: "Hook Text Color",
+    hookTextShort: "Text",
+    hookBoxColorTitle: "Hook Box Color",
+    hookBoxShort: "Box",
+    hookBoxOpacityTitle: "Box Opacity (%)",
+    hookXLabel: "Hook X (%)",
+    hookYLabel: "Hook Y (%)",
+    hookUppercaseLabel: "Uppercase (Hook)",
+
+    // Batch & Metadata
+    batchExportTitle: "Batch Export",
+    batchRenderingProgress: "Rendering {current}/{total} ({progress}%)",
+    exportAllClipsBtn: "Export All Clips ({count})",
+    batchExportFailed: "Batch export failed: {error}",
+    batchExportDone: "Batch export complete ({count} clips saved in {dir})",
+    postReadyMetadata: "Post-Ready Metadata",
+
+    // Stage & Playback Status
+    spinnerExportingClip: "Rendering & exporting clip...",
+    spinnerBatchExport: "Batch Export ({current}/{total})...",
+    spinnerPreparingClip: "Preparing clip #{number} preview...",
+    spinnerLoadingStream: "Loading video stream...",
+    streamLoadError:
+      "Failed to load preview video stream. Try selecting the clip again.",
+    playbackDelayed: "Playback delayed: {reason}",
+    videoNotReady: "video not ready",
+    statusDonePct: "Done ({progress}%)",
+    statusFailed: "Process Failed",
+    logBtn: "Log",
+
+    // Conflict Modal
+    conflictModalTitle: "File Already Exists in Input Folder",
+    conflictModalDescBefore: "File",
+    conflictModalDescMiddle: "already exists in the",
+    conflictModalDescAfter: "folder. Overwrite it or save with a new name?",
+    saveNewNameBtn: "Save New Name",
+    overwriteFileBtn: "Overwrite File",
+
+    // Reprocess Warning Modal
+    reprocessModalTitle: "Reprocess Project Warning",
+    reprocessModalDescBefore: "Reprocessing project",
+    reprocessModalDescAfter:
+      "will re-transcribe and overwrite previous clips and edits. Continue to options?",
+    yesContinueBtn: "Yes, Continue",
+
+    // Options Modal
+    optionModalReprocessTitle: "Reprocess Video Options",
+    optionModalExtractTitle: "Clip Extraction Options",
+    personaAndPresetTitle: "Persona & Presets",
+    contentStylePersonaLabel: "Content Style (AI Persona)",
+    minDurLabel: "MIN_DUR (seconds)",
+    maxDurLabel: "MAX_DUR (seconds)",
+    strideLabel: "STRIDE (seconds)",
+    minScoreLabel: "Minimum Score (1–10)",
+    weightsNormalizedTitle: "WEIGHTS (Auto-Normalized)",
+    normalizedPreview:
+      "Normalized: hook {hook} • standalone {mandiri} • emotion {emosi} • payoff {payoff}",
+    clipCountLabel: "Clip Count",
+    autoScoreBtn: "Auto (Score ≥ {score})",
+    overrideCountBtn: "Override Count",
+    autoClipDescBefore:
+      "Shows all non-overlapping worthy moments with a minimum score of",
+    autoClipDescAfter:
+      "(ideal duration 25–60s, flexible up to 95s if context & hook are strong).",
+    overrideClipLabel:
+      "Exact Clip Count (picks the best if fewer than target meet score ≥ {score}):",
+    resetDefaultBtn: "Reset Default",
+
+    // Validation Errors
+    errMinDur: "MIN_DUR must be greater than 0 seconds.",
+    errMaxDur: "MAX_DUR cannot be smaller than MIN_DUR.",
+    errStride: "STRIDE must be greater than 0 seconds.",
+    errOverrideCount: "Override clip count must be at least 1 clip.",
+    errWeightsSum: "Total WEIGHTS must be greater than 0.",
+
+    // Log Modal
+    logModalTitle: "Process Log Monitoring",
+    autoScrollBtn: "Auto scroll",
+    statusLabel: "Status:",
+    statusRunningStage: "Running ({stage})",
+    statusCompleted: "Completed",
+    statusFailedCode: "Failed (code {code})",
+    waitingLogOutput: "Waiting for log output...",
   },
   id: {
     appName: "Auto Clip",
@@ -109,6 +222,8 @@ const STRINGS = {
     clips: "Klip",
     score: "skor",
     noClips: "Belum ada klip. Tambahkan video untuk mulai.",
+    work: "Proyek Work",
+    input: "File Input",
     layout: "Layout",
     caption: "Caption",
     export: "Export",
@@ -119,6 +234,8 @@ const STRINGS = {
     layout_split: "Bagi",
     manualCrop: "Posisi crop manual",
     cropHint: "Posisi horizontal",
+    audioTitle: "Audio",
+    loudnormLabel: "Normalisasi Suara (-14 LUFS)",
     typography: "Tipografi",
     fontSize: "Ukuran",
     letterSpacing: "Jarak huruf",
@@ -139,6 +256,7 @@ const STRINGS = {
     outputFolder: "Folder output",
     chooseFolder: "Pilih folder",
     exportMp4: "Export MP4",
+    renderingMp4: "Merender MP4...",
     saveAs: "Simpan sebagai...",
     save: "Simpan",
     saved: "Tersimpan",
@@ -146,8 +264,10 @@ const STRINGS = {
     exportDone: "Selesai:",
     calculating: "Menghitung...",
     preparing: "Menyiapkan pratinjau...",
+    preparingShort: "Menyiapkan...",
     processing: "Memproses video...",
-    play: "Putar / Jeda",
+    play: "Putar",
+    pause: "Jeda",
     seconds: "dtk",
     transcript: "Transkrip",
     selectedWord: "Kata terpilih",
@@ -181,7 +301,10 @@ const STRINGS = {
     renameBtn: "Ubah Nama",
     renamedOk: "Diubah menjadi",
     previewInCanvas: "Pratinjau",
-    processThisVideo: "Mulai",
+    processThisVideo: "Proses",
+    processBtn: "Proses",
+    doneBtn: "Selesai",
+    cancelBtn: "Batal",
     close: "Tutup",
     unknownSize: "Ukuran tidak diketahui",
     inputFilesTitle: "Video di Folder Input",
@@ -189,25 +312,136 @@ const STRINGS = {
     manageClipsTitle: "Kelola Klip Proyek",
     deleteClipBtn: "Hapus Klip",
     clipDeletedOk: "Klip ditandai terhapus & file dibersihkan.",
+    deletedBadge: "DIHAPUS",
     deleteFileBtn: "Hapus",
     rawPreviewHint:
       "Pratinjau video mentah di canvas. Klik klip untuk kembali ke editor klip.",
     previewMode: "Mode Pratinjau",
     editMode: "Mode Edit",
     editClipBtn: "Edit Klip",
-    projectNotFound: "Belum ada proyek di work/. Klik Start untuk memproses.",
+    projectNotFound: "Belum ada proyek di work/. Klik Proses untuk memulai.",
     inputTab: "File Input",
     workTab: "Proyek Work",
     workProjectsTitle: "Proyek Hasil Proses (work/)",
     noWorkProjects: "Belum ada proyek di folder work/.",
     deleteProjectBtn: "Hapus Proyek",
     projectDeletedOk: "Proyek dihapus.",
+    moreActions: "Opsi lainnya",
+    reprocessBtn: "Reproses",
+
+    // Personas & Presets
+    persona_podcast: "Podcast Umum (2 Orang)",
+    persona_edukasi: "Edukasi & Tips Praktis",
+    persona_cerita: "Storytelling / Cerita Lucu",
+    persona_debat: "Debat / Opini Kontroversial",
+    persona_affiliate: "Review Produk / Affiliate",
+    preset_default: "Default (25–60 dtk)",
+    preset_short_hook: "Pendek (15–35 dtk)",
+    preset_deep_story: "Mendalam (45–90 dtk)",
+
+    // Hook Banner
+    hookBannerTitle: "Hook Banner (Awal Video)",
+    showTopHook: "Tampilkan Judul Hook Atas",
+    hookTextLabel: "Teks Hook",
+    hookDurationLabel: "Durasi (detik)",
+    hookFontSizeLabel: "Ukuran Font",
+    hookTextColorTitle: "Warna Teks Hook",
+    hookTextShort: "Teks",
+    hookBoxColorTitle: "Warna Kotak Hook",
+    hookBoxShort: "Kotak",
+    hookBoxOpacityTitle: "Opacity Kotak (%)",
+    hookXLabel: "Hook X (%)",
+    hookYLabel: "Hook Y (%)",
+    hookUppercaseLabel: "Huruf Kapital (Hook)",
+
+    // Batch & Metadata
+    batchExportTitle: "Batch Export",
+    batchRenderingProgress: "Merender {current}/{total} ({progress}%)",
+    exportAllClipsBtn: "Export Semua Klip ({count})",
+    batchExportFailed: "Batch export gagal: {error}",
+    batchExportDone: "Batch export selesai ({count} klip disimpan di {dir})",
+    postReadyMetadata: "Metadata Siap Posting",
+
+    // Stage & Playback Status
+    spinnerExportingClip: "Merender & mengexport klip...",
+    spinnerBatchExport: "Batch Export ({current}/{total})...",
+    spinnerPreparingClip: "Menyiapkan preview klip #{number}...",
+    spinnerLoadingStream: "Memuat stream video...",
+    streamLoadError:
+      "Gagal memuat stream video preview. Coba pilih ulang klip.",
+    playbackDelayed: "Playback tertunda: {reason}",
+    videoNotReady: "video belum siap",
+    statusDonePct: "Selesai ({progress}%)",
+    statusFailed: "Proses Gagal",
+    logBtn: "Log",
+
+    // Conflict Modal
+    conflictModalTitle: "File Sudah Ada di Folder Input",
+    conflictModalDescBefore: "File",
+    conflictModalDescMiddle: "sudah ada di folder",
+    conflictModalDescAfter:
+      ". Timpa file tersebut atau simpan dengan nama baru?",
+    saveNewNameBtn: "Simpan Nama Baru",
+    overwriteFileBtn: "Timpa File",
+
+    // Reprocess Warning Modal
+    reprocessModalTitle: "Peringatan Reproses Proyek",
+    reprocessModalDescBefore: "Reproses proyek",
+    reprocessModalDescAfter:
+      "akan melakukan transkripsi ulang dan menimpa hasil klip serta edit sebelumnya. Lanjutkan ke pengaturan opsi?",
+    yesContinueBtn: "Ya, Lanjutkan",
+
+    // Options Modal
+    optionModalReprocessTitle: "Opsi Reproses Video",
+    optionModalExtractTitle: "Opsi Ekstraksi Klip",
+    personaAndPresetTitle: "Persona & Preset",
+    contentStylePersonaLabel: "Gaya Konten (Persona AI)",
+    minDurLabel: "MIN_DUR (detik)",
+    maxDurLabel: "MAX_DUR (detik)",
+    strideLabel: "STRIDE (detik)",
+    minScoreLabel: "Skor Minimal (1–10)",
+    weightsNormalizedTitle: "WEIGHTS (Otomatis Dinormalisasi)",
+    normalizedPreview:
+      "Normalisasi: hook {hook} • mandiri {mandiri} • emosi {emosi} • payoff {payoff}",
+    clipCountLabel: "Jumlah Klip",
+    autoScoreBtn: "Auto (Skor ≥ {score})",
+    overrideCountBtn: "Override Jumlah",
+    autoClipDescBefore:
+      "Menampilkan semua momen layak tanpa tumpang tindih dengan skor minimal",
+    autoClipDescAfter:
+      "(durasi ideal 25–60 dtk, fleksibel hingga 95 dtk jika konteks & hook kuat).",
+    overrideClipLabel:
+      "Jumlah Klip Pasti (ambil terbaik jika yang ≥ {score} kurang dari target):",
+    resetDefaultBtn: "Reset Default",
+
+    // Validation Errors
+    errMinDur: "MIN_DUR harus lebih dari 0 detik.",
+    errMaxDur: "MAX_DUR tidak boleh lebih kecil dari MIN_DUR.",
+    errStride: "STRIDE harus lebih dari 0 detik.",
+    errOverrideCount: "Jumlah klip override minimal 1 klip.",
+    errWeightsSum: "Total bobot WEIGHTS harus lebih dari 0.",
+
+    // Log Modal
+    logModalTitle: "Monitoring Log Proses",
+    autoScrollBtn: "Auto scroll",
+    statusLabel: "Status:",
+    statusRunningStage: "Berjalan ({stage})",
+    statusCompleted: "Selesai",
+    statusFailedCode: "Gagal (kode {code})",
+    waitingLogOutput: "Menunggu output log...",
   },
 };
 
 export function makeT(lang) {
-  return (key) =>
-    (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+  return (key, vars) => {
+    let text = (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+    if (vars && typeof text === "string") {
+      for (const [k, v] of Object.entries(vars)) {
+        text = text.replaceAll(`{${k}}`, String(v));
+      }
+    }
+    return text;
+  };
 }
 
 const WEIGHT_NAMES = {

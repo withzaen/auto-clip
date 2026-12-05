@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import json
 import os
 import re
@@ -6,17 +7,26 @@ import shutil
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import engine
 import fonts
 import youtube_dl
+from broll_resolver import (
+    CACHE_BROLL_DIR,
+    LOCAL_BROLL_DIR,
+    resolve_broll_with_status,
+)
+from director import generate_director_plan
+from remotion_exporter import render_clip_with_remotion_async
 
 FOLDERS = ('work', 'output', 'fonts', 'input')
 for folder in FOLDERS:
@@ -25,6 +35,28 @@ for folder in FOLDERS:
 CONFIG_FILE = Path('config.json')
 _PCT_RE = re.compile(r'\[\s*(\d+(?:\.\d+)?)%\]')
 _MOMENT_RE = re.compile(r'\[(\d+)/(\d+)\]')
+UI_DIR = Path(__file__).resolve().parent / 'ui'
+
+_prepare_locks: dict[str, threading.Lock] = {}
+_prepare_locks_guard = threading.Lock()
+
+
+def _get_prepare_lock(key: str) -> threading.Lock:
+    with _prepare_locks_guard:
+        lock = _prepare_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _prepare_locks[key] = lock
+        return lock
+
+
+def _normalize_local_url(url: str, port: int = 8000) -> str:
+    if not url:
+        return url
+    if url.startswith('/'):
+        return f'http://127.0.0.1:{port}{url}'
+    return url.replace('://localhost:', '://127.0.0.1:')
+
 
 app = FastAPI()
 app.add_middleware(
@@ -54,6 +86,13 @@ export_status: dict[str, Any] = {
     'files': [],
     'error': '',
 }
+
+
+class ExportClipRequest(BaseModel):
+    output_dir: str
+    filename: str
+    video_url: str
+    plan: dict
 
 
 class Style(BaseModel):
@@ -116,10 +155,6 @@ class FontPath(BaseModel):
     path: str
 
 
-class Config(BaseModel):
-    output_dir: str
-
-
 class YoutubeInfoRequest(BaseModel):
     url: str
 
@@ -170,11 +205,38 @@ class CopyInputRequest(BaseModel):
     new_stem: str | None = None
 
 
-def read_config() -> dict[str, str]:
-    config = {'output_dir': str(Path('output').resolve())}
+class ConfigUpdate(BaseModel):
+    output_dir: Optional[str] = None
+    pixabay_api_key: Optional[str] = None
+
+
+def read_config() -> dict[str, Any]:
+    config: dict[str, Any] = {'output_dir': str(Path('output').resolve())}
     if CONFIG_FILE.exists():
         config.update(json.loads(CONFIG_FILE.read_text(encoding='utf-8')))
+    if config.get('pixabay_api_key') and not os.environ.get('PIXABAY_API_KEY'):
+        os.environ['PIXABAY_API_KEY'] = str(config['pixabay_api_key']).strip()
     return config
+
+
+@app.get('/api/config')
+def get_config():
+    return read_config()
+
+
+@app.post('/api/config')
+async def update_config(body: ConfigUpdate):
+    cfg = read_config()
+    if body.output_dir is not None:
+        folder = Path(body.output_dir).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        cfg['output_dir'] = str(folder)
+    if body.pixabay_api_key is not None:
+        cleaned_key = body.pixabay_api_key.strip()
+        cfg['pixabay_api_key'] = cleaned_key
+        os.environ['PIXABAY_API_KEY'] = cleaned_key
+    CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding='utf-8')
+    return cfg
 
 
 def find_video(stem: str) -> Path:
@@ -194,6 +256,24 @@ def _find_input_file_by_stem(stem: str) -> Path | None:
         if p.is_file() and p.stem == clean and p.suffix.lower() in exts:
             return p.resolve()
     return None
+
+
+def _is_valid_mp4(path: Path) -> bool:
+    if not path.exists() or path.stat().st_size < 10240:
+        return False
+    probe = subprocess.run(
+        [
+            'ffprobe', '-v', 'error',
+            '-select_streams', 'v:0',
+            '-show_entries', 'stream=codec_type',
+            '-of', 'default=noprint_wrappers=1:nokey=1',
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return probe.returncode == 0 and 'video' in (probe.stdout or '')
 
 
 @app.get('/api/projects')
@@ -249,38 +329,43 @@ def prepare(stem: str, number: int):
         raise HTTPException(404, f'Clip #{number} tidak ditemukan')
     c = clips[number - 1]
     t0 = max(0.0, float(c['start']) - 15.0)
-    duration = float(c['end']) - t0 + 15.0
+    duration = max(1.0, float(c['end']) - t0 + 15.0)
     out = work / f'proxy_{number}.mp4'
 
-    if not out.exists() or out.stat().st_size < 10240:
-        out.unlink(missing_ok=True)
-        tmp_out = work / f'_tmp_proxy_{number}_{os.getpid()}.mp4'
-        try:
-            res = subprocess.run(
-                [
-                    'ffmpeg', '-y', '-v', 'error',
-                    '-ss', f'{t0:.3f}',
-                    '-i', str(video),
-                    '-t', f'{duration:.3f}',
-                    '-vf', 'scale=-2:540,fps=30,format=yuv420p',
-                    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26',
-                    '-g', '30', '-keyint_min', '30',
-                    '-c:a', 'aac', '-b:a', '96k', '-ar', '44100',
-                    '-movflags', '+faststart',
-                    str(tmp_out),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 10240:
-                detail = (res.stderr or '').strip() or 'FFmpeg proxy encoding failed'
-                raise HTTPException(422, detail)
-            tmp_out.replace(out)
-        finally:
-            tmp_out.unlink(missing_ok=True)
+    lock = _get_prepare_lock(f'{stem}:{number}')
+    with lock:
+        if not _is_valid_mp4(out):
+            out.unlink(missing_ok=True)
+            tmp_out = work / f'_tmp_proxy_{number}_{uuid.uuid4().hex[:8]}.mp4'
+            try:
+                res = subprocess.run(
+                    [
+                        'ffmpeg', '-nostdin', '-y', '-v', 'error',
+                        '-ss', f'{t0:.3f}',
+                        '-i', str(video),
+                        '-t', f'{duration:.3f}',
+                        '-map', '0:v:0',
+                        '-map', '0:a:0?',
+                        '-vf', 'scale=-2:540,fps=30,format=yuv420p',
+                        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26',
+                        '-g', '30', '-keyint_min', '30',
+                        '-c:a', 'aac', '-b:a', '96k', '-ar', '44100',
+                        '-movflags', '+faststart',
+                        str(tmp_out),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if res.returncode != 0 or not _is_valid_mp4(tmp_out):
+                    detail = (res.stderr or '').strip() or 'FFmpeg proxy encoding failed'
+                    raise HTTPException(422, detail)
+                tmp_out.replace(out)
+            finally:
+                tmp_out.unlink(missing_ok=True)
 
-    return {'url': f'/media/{stem}/proxy_{number}.mp4?v={int(out.stat().st_mtime)}', 't0': t0}
+    return {'url': f'/media/{stem}/proxy_{number}.mp4?v={int(out.stat().st_mtime_ns)}', 't0': t0}
+
 
 @app.post('/api/plan/{stem}/{number}')
 def plan(stem: str, number: int, settings: Settings):
@@ -288,6 +373,7 @@ def plan(stem: str, number: int, settings: Settings):
         return engine.build_plan(find_video(stem), number, settings.model_dump())
     except (FileNotFoundError, RuntimeError, ValueError, subprocess.CalledProcessError) as err:
         raise HTTPException(422, str(err)) from err
+
 
 @app.post('/api/save/{stem}/{number}')
 def save(stem: str, number: int, settings: Settings):
@@ -364,19 +450,6 @@ def export_batch(stem: str, req: BatchExportRequest):
 @app.get('/api/export-status')
 def get_export_status():
     return export_status
-
-
-@app.get('/api/config')
-def get_config():
-    return read_config()
-
-
-@app.post('/api/config')
-def set_config(c: Config):
-    folder = Path(c.output_dir).expanduser()
-    folder.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps({'output_dir': str(folder)}), encoding='utf-8')
-    return read_config()
 
 
 @app.get('/api/fonts')
@@ -501,9 +574,9 @@ def process(req: ProcessRequest):
     edits = work / 'edits.json'
     if edits.exists():
         edits.rename(work / 'edits.old.json')
-    for pattern in ('proxy_*.mp4', 'faces_*.json'):
+    for pattern in ('proxy_*.mp4', '_tmp_proxy_*.mp4', 'faces_*.json'):
         for f in work.glob(pattern):
-            f.unlink()
+            f.unlink(missing_ok=True)
     (work / 'video.txt').write_text(str(video), encoding='utf-8')
 
     threading.Thread(
@@ -662,6 +735,82 @@ def copy_input_file(req: CopyInputRequest):
         'size': dest.stat().st_size,
     }
 
+
+@app.get('/api/media/local-broll/{filename}')
+async def serve_local_broll(filename: str):
+    target = (LOCAL_BROLL_DIR / filename).resolve()
+    if not str(target).startswith(str(LOCAL_BROLL_DIR.resolve())) or not target.exists():
+        raise HTTPException(404, 'File not found')
+    return FileResponse(target, media_type='video/mp4')
+
+
+@app.get('/api/media/cache-broll/{filename}')
+async def serve_cache_broll(filename: str):
+    target = (CACHE_BROLL_DIR / filename).resolve()
+    if not str(target).startswith(str(CACHE_BROLL_DIR.resolve())) or not target.exists():
+        raise HTTPException(404, 'File not found')
+    return FileResponse(target, media_type='video/mp4')
+
+
+@app.post('/api/broll/resolve')
+async def api_resolve_broll(payload: dict, request: Request):
+    keyword = (payload.get('keyword') or '').strip()
+    orientation = payload.get('orientation') or 'portrait'
+    port = request.url.port or 8000
+    base_url = _normalize_local_url(str(request.base_url).rstrip('/'), port)
+    url, detail = await resolve_broll_with_status(
+        keyword, orientation=orientation, api_base_url=base_url
+    )
+    return {
+        'keyword': keyword,
+        'source_url': url,
+        'error': None if url else detail,
+    }
+
+
+@app.post('/api/director/{stem}/{number}')
+async def api_build_director(stem: str, number: int, payload: dict, request: Request):
+    port = request.url.port or 8000
+    base_url = _normalize_local_url(str(request.base_url).rstrip('/'), port)
+    plan = await generate_director_plan(
+        words=payload.get('words', []),
+        clip_start=float(payload.get('start', 0.0)),
+        clip_end=float(payload.get('end', 30.0)),
+        canvas=payload.get('canvas', '9:16'),
+        api_base_url=base_url,
+    )
+    return plan
+
+
+@app.post('/api/export-remotion')
+async def export_remotion_clip(req: ExportClipRequest, request: Request):
+    out_dir = Path(req.output_dir).expanduser()
+    safe_name = req.filename if req.filename.endswith('.mp4') else f'{req.filename}.mp4'
+    output_mp4 = out_dir / safe_name
+
+    port = request.url.port or 8000
+    video_url = _normalize_local_url(req.video_url, port)
+
+    plan = dict(req.plan)
+    fixed_brolls = []
+    for cue in plan.get('broll_cues', []):
+        c = dict(cue)
+        if c.get('source_url'):
+            c['source_url'] = _normalize_local_url(c['source_url'], port)
+        fixed_brolls.append(c)
+    plan['broll_cues'] = fixed_brolls
+
+    try:
+        await render_clip_with_remotion_async(
+            ui_dir=UI_DIR,
+            video_url=video_url,
+            plan=plan,
+            output_mp4=output_mp4,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return {'ok': True, 'output_path': str(output_mp4)}
 
 if __name__ == '__main__':
     import uvicorn

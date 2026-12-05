@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap");
 
 @theme {
     --color-bg: #101010;
@@ -945,4 +946,154 @@ input[type="checkbox"].toggle-switch:checked::before {
     to {
         transform: rotate(360deg);
     }
+}
+.transcript-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 250px;
+}
+
+.transcript-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 30px;
+    flex-wrap: wrap;
+}
+
+.transcript-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.inline-word-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.pill.sm {
+    padding: 4px 10px;
+    font-size: 11px;
+    border-radius: 999px;
+}
+
+.v-divider {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.14);
+    margin: 0 3px;
+}
+
+.segmented-mini {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 2px;
+}
+
+.seg-btn {
+    background: transparent;
+    border: none;
+    color: #9ca3af;
+    font-size: 11px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.seg-btn.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: #f9fafb;
+    font-weight: 600;
+}
+
+.transcript-legend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: #9ca3af;
+}
+
+.transcript-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.legend-tip {
+    color: #6b7280;
+}
+
+.transcript-legend .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.dot-hero {
+    background: #f59e0b;
+}
+.dot-broll {
+    background: #38bdf8;
+}
+.dot-polaroid {
+    background: #fb923c;
+}
+
+.selected-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: #f59e0b;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.12);
+}
+
+.broll-pill-truncate {
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.broll-inline-form {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.chips.transcript-chips-area {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 6px;
+    flex: 1;
+    min-height: 110px;
+    max-height: 190px;
+    overflow-y: auto;
+    padding: 4px 2px;
+}
+
+.chip.speaking {
+    background: rgba(245, 158, 11, 0.24) !important;
+    outline: 1px solid rgba(245, 158, 11, 0.75);
 }

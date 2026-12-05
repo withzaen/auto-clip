@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 
 MODEL = 'qwen3.5:4b'
+OLLAMA_CHAT_URL = 'http://localhost:11434/api/chat'
 DEFAULT_MIN_DUR = 25.0
 DEFAULT_MAX_DUR = 60.0
 DEFAULT_SOFT_MAX_DUR = 95.0
@@ -72,9 +73,57 @@ Jawab HANYA dengan JSON valid:
 {main_text}
 '''
 
+EDL_PROMPT_TEMPLATE = '''Kamu adalah Motion-Graphic & Retention Video Editor profesional untuk video pendek (TikTok/Reels/Shorts).
+Ubah daftar segmen transkrip berikut menjadi JSON Edit Decision List (EDL) bergaya high-retention kinetic typography (kombinasi font Sans-Serif putih + Serif Italic gradien emas, lower-third mention, filter sinematik, dan B-roll cutaway Pexels).
+
+Aturan wajib:
+1. Timestamp setiap cue pada "cues" HARUS relatif terhadap awal klip (mulai dari 0.0 detik, hasil pengurangan terhadap clip_start = {clip_start}).
+2. Pecah kalimat menjadi frasa pendek (3-6 kata per cue) agar dinamis di layar vertikal.
+3. Pada setiap cue, isi array "words":
+   - Tandai 1-2 kata kunci/angka/istilah paling berdampak dengan "style": "gold_serif" (atau "gold_serif_caps" jika penekanan sangat kuat).
+   - Kata penghubung biasa gunakan "style": "normal".
+4. Tentukan "filter" pada tiap cue:
+   - "warm_cinematic" untuk mayoritas segmen talking-head hangat.
+   - "halftone_bw" khusus untuk momen fakta mengejutkan, statistik, peringatan, atau penekanan dramatis.
+5. Tentukan "broll_query" (2-4 kata spesifik dalam BAHASA INGGRIS untuk pencarian video stok Pexels, misal "tired mother holding baby", "person scrolling smartphone night") hanya pada 25-40% cue yang sangat terbantu ilustrasi visual. Isi null jika talking-head lebih kuat.
+6. Tentukan "broll_frame": "full" untuk cutaway layar penuh, atau "polaroid" untuk sisipan bingkai foto/video bergaya polaroid.
+7. Jika dalam transkrip ada penyebutan/perkenalan nama tokoh, pakar, atau brand tertentu, isi array "mentions" dengan timestamp relatif klip (durasi tampil ~2.0 detik). Jika tidak ada, isi array kosong [].
+
+Jawab HANYA dengan JSON valid sesuai skema persis berikut:
+{{
+  "cues": [
+    {{
+      "start": 0.0,
+      "end": 2.4,
+      "filter": "warm_cinematic",
+      "broll_query": null,
+      "broll_frame": "full",
+      "words": [
+        {{"text": "Contoh kata", "style": "normal"}},
+        {{"text": "KUNCI", "style": "gold_serif"}}
+      ]
+    }}
+  ],
+  "mentions": [
+    {{
+      "start": 1.0,
+      "end": 3.0,
+      "name": "Nama Tokoh",
+      "role": "Peran atau Kredensial Singkat"
+    }}
+  ]
+}}
+
+[JUDUL & KONTEKS KLIP]:
+{clip_title} - {clip_reason}
+
+[SEGMEN TRANSKRIP KLIP]:
+{clip_segments_json}
+'''
+
 
 def parse_args():
-    parser = argparse.ArgumentParser(description='Find highlight moments from transcript')
+    parser = argparse.ArgumentParser(description='Find highlight moments and generate motion EDL from transcript')
     parser.add_argument('video', help='Path to source video')
     parser.add_argument('--min-dur', type=float, default=DEFAULT_MIN_DUR)
     parser.add_argument('--max-dur', type=float, default=DEFAULT_MAX_DUR)
@@ -85,6 +134,7 @@ def parse_args():
     parser.add_argument('--top-n', type=int, default=DEFAULT_TOP_N)
     parser.add_argument('--persona', type=str, default=DEFAULT_PERSONA)
     parser.add_argument('--weights', type=str, default='')
+    parser.add_argument('--skip-edl', action='store_true', help='Skip generating motion-graphic EDL JSON')
     return parser.parse_args()
 
 
@@ -211,7 +261,7 @@ def score_candidate(session: requests.Session, candidate: dict, weights: dict[st
     }
     for _ in range(3):
         try:
-            r = session.post('http://localhost:11434/api/chat', json=payload, timeout=180)
+            r = session.post(OLLAMA_CHAT_URL, json=payload, timeout=180)
             r.raise_for_status()
             data = _extract_json_object(r.json()['message']['content'])
             scores = {
@@ -239,6 +289,183 @@ def score_candidate(session: requests.Session, candidate: dict, weights: dict[st
         except Exception as e:
             print('  scoring failed, retrying:', e, flush=True)
     return None
+
+
+def _slice_clip_segments(segments: list[dict], clip_start: float, clip_end: float) -> list[dict]:
+    sliced = []
+    for seg in segments:
+        s0 = float(seg.get('start', 0.0))
+        s1 = float(seg.get('end', 0.0))
+        if s1 <= clip_start or s0 >= clip_end:
+            continue
+
+        rel_start = round(max(0.0, s0 - clip_start), 3)
+        rel_end = round(max(rel_start + 0.1, min(clip_end, s1) - clip_start), 3)
+        item = {
+            'start': rel_start,
+            'end': rel_end,
+            'text': str(seg.get('text', '')).strip(),
+        }
+        if isinstance(seg.get('words'), list):
+            rel_words = []
+            for w in seg['words']:
+                ws = float(w.get('start', s0))
+                we = float(w.get('end', s1))
+                if we <= clip_start or ws >= clip_end:
+                    continue
+                rel_words.append({
+                    'word': str(w.get('word', '')).strip(),
+                    'start': round(max(0.0, ws - clip_start), 3),
+                    'end': round(max(0.0, min(clip_end, we) - clip_start), 3),
+                })
+            if rel_words:
+                item['words'] = rel_words
+        sliced.append(item)
+    return sliced
+
+
+def _build_fallback_edl(clip_segments: list[dict]) -> dict:
+    cues = []
+    for seg in clip_segments:
+        raw_words = [w for w in seg['text'].split() if w]
+        if not raw_words:
+            continue
+        longest_idx = max(range(len(raw_words)), key=lambda idx: len(re.sub(r'\W+', '', raw_words[idx])))
+        words = [
+            {
+                'text': w,
+                'style': 'gold_serif' if idx == longest_idx and len(w) >= 4 else 'normal',
+            }
+            for idx, w in enumerate(raw_words)
+        ]
+        cues.append({
+            'start': seg['start'],
+            'end': seg['end'],
+            'filter': 'warm_cinematic',
+            'broll_query': None,
+            'broll_frame': 'full',
+            'words': words,
+        })
+    return {'cues': cues, 'mentions': []}
+
+
+def _sanitize_edl(raw_edl: dict, clip_duration: float, fallback_segments: list[dict]) -> dict:
+    valid_styles = {'normal', 'gold_serif', 'gold_serif_caps'}
+    valid_filters = {'warm_cinematic', 'halftone_bw'}
+    valid_frames = {'full', 'polaroid'}
+
+    cues_out = []
+    for cue in raw_edl.get('cues') or []:
+        if not isinstance(cue, dict):
+            continue
+        c_start = max(0.0, min(clip_duration, float(cue.get('start', 0.0))))
+        c_end = max(c_start + 0.2, min(clip_duration, float(cue.get('end', c_start + 1.5))))
+        if c_start >= clip_duration:
+            continue
+
+        words_out = []
+        for w in cue.get('words') or []:
+            if not isinstance(w, dict):
+                continue
+            txt = str(w.get('text', '')).strip()
+            if not txt:
+                continue
+            style = str(w.get('style', 'normal')).strip()
+            if style not in valid_styles:
+                style = 'normal'
+            words_out.append({'text': txt, 'style': style})
+
+        if not words_out:
+            continue
+
+        filt = str(cue.get('filter', 'warm_cinematic')).strip()
+        if filt not in valid_filters:
+            filt = 'warm_cinematic'
+
+        broll_q = cue.get('broll_query')
+        broll_q = str(broll_q).strip() if broll_q not in (None, '', 'null', 'None') else None
+
+        broll_frame = str(cue.get('broll_frame', 'full')).strip()
+        if broll_frame not in valid_frames:
+            broll_frame = 'full'
+
+        cues_out.append({
+            'start': round(c_start, 3),
+            'end': round(c_end, 3),
+            'filter': filt,
+            'broll_query': broll_q,
+            'broll_frame': broll_frame,
+            'words': words_out,
+        })
+
+    if not cues_out:
+        return _build_fallback_edl(fallback_segments)
+
+    mentions_out = []
+    for m in raw_edl.get('mentions') or []:
+        if not isinstance(m, dict):
+            continue
+        name = str(m.get('name', '')).strip()
+        role = str(m.get('role', '')).strip()
+        if not name:
+            continue
+        m_start = max(0.0, min(clip_duration, float(m.get('start', 0.0))))
+        m_end = max(m_start + 1.2, min(clip_duration, float(m.get('end', m_start + 2.2))))
+        mentions_out.append({
+            'start': round(m_start, 3),
+            'end': round(m_end, 3),
+            'name': name,
+            'role': role,
+        })
+
+    return {
+        'cues': cues_out,
+        'mentions': mentions_out,
+    }
+
+
+def generate_motion_edl(session: requests.Session, clip: dict, all_segments: list[dict]) -> dict:
+    clip_start = float(clip['start'])
+    clip_end = float(clip['end'])
+    clip_duration = max(1.0, clip_end - clip_start)
+    clip_segments = _slice_clip_segments(all_segments, clip_start, clip_end)
+
+    if not clip_segments:
+        return {'cues': [], 'mentions': []}
+
+    # Ringkas payload segmen agar muat nyaman di context window 4096
+    compact_segments = [
+        {'start': s['start'], 'end': s['end'], 'text': s['text']}
+        for s in clip_segments
+    ]
+
+    prompt_text = EDL_PROMPT_TEMPLATE.format(
+        clip_start=round(clip_start, 3),
+        clip_title=clip.get('title', ''),
+        clip_reason=clip.get('reason', ''),
+        clip_segments_json=json.dumps(compact_segments, ensure_ascii=False),
+    )
+
+    payload = {
+        'model': MODEL,
+        'messages': [{'role': 'user', 'content': prompt_text}],
+        'stream': False,
+        'think': False,
+        'format': 'json',
+        'keep_alive': '10m',
+        'options': {'temperature': 0.2, 'num_ctx': 4096},
+    }
+
+    for attempt in range(2):
+        try:
+            r = session.post(OLLAMA_CHAT_URL, json=payload, timeout=180)
+            r.raise_for_status()
+            parsed = _extract_json_object(r.json()['message']['content'])
+            return _sanitize_edl(parsed, clip_duration, clip_segments)
+        except Exception as e:
+            print(f'  EDL generation attempt {attempt + 1} failed: {e}', flush=True)
+
+    return _build_fallback_edl(clip_segments)
 
 
 def select_clips(scored, min_score: float, override_count: int):
@@ -321,24 +548,31 @@ def main():
                 flush=True,
             )
 
-    target_override = args.override_count if args.override_count > 0 else 0
-    chosen = select_clips(
-        scored,
-        min_score=args.min_score,
-        override_count=target_override,
-    )
+        target_override = args.override_count if args.override_count > 0 else 0
+        chosen = select_clips(
+            scored,
+            min_score=args.min_score,
+            override_count=target_override,
+        )
 
-    if not chosen:
-        print('No clips selected. Check that Ollama is running.', flush=True)
-        sys.exit(1)
+        if not chosen:
+            print('No clips selected. Check that Ollama is running.', flush=True)
+            sys.exit(1)
+
+        if not args.skip_edl:
+            print(f'Generating motion EDL for {len(chosen)} selected clips...', flush=True)
+            for idx, clip in enumerate(chosen, 1):
+                print(f'  EDL [{idx}/{len(chosen)}] {clip["title"]}...', flush=True)
+                clip['edl'] = generate_motion_edl(session, clip, segments)
 
     (work / 'clips.json').write_text(json.dumps(chosen, ensure_ascii=False, indent=1), encoding='utf-8')
 
     print(f'Selected clips ({len(chosen)}):', flush=True)
     for n, c in enumerate(chosen, 1):
         a, b = c['start'], c['end']
+        cue_count = len((c.get('edl') or {}).get('cues') or [])
         print(
-            f'  {n}. {int(a // 60)}:{int(a % 60):02d} - {int(b // 60)}:{int(b % 60):02d} | score {c["score"]} | {c["title"]}',
+            f'  {n}. {int(a // 60)}:{int(a % 60):02d} - {int(b // 60)}:{int(b % 60):02d} | score {c["score"]} | cues {cue_count} | {c["title"]}',
             flush=True,
         )
 
